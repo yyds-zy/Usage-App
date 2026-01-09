@@ -20,6 +20,9 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.example.usage.R;
+import com.example.usage.database.AppUsageDatabase;
+import com.example.usage.entity.AppUsage;
+import com.example.usage.manager.DatabaseManager;
 import com.example.usage.manager.FloatingWindowManager;
 
 import java.text.SimpleDateFormat;
@@ -45,6 +48,7 @@ public class MonitoringService extends Service {
     private Handler handler;
     private FloatingWindowManager floatingWindowManager;
     private int checkCount = 0; // 检测计数器
+    private AppUsageDatabase database;
 
     @Override
     public void onCreate() {
@@ -52,6 +56,9 @@ public class MonitoringService extends Service {
         handler = new Handler(Looper.getMainLooper());
         floatingWindowManager = new FloatingWindowManager(this);
         createNotificationChannel();
+        
+        // 初始化数据库
+        database = DatabaseManager.getInstance(this);
     }
 
     @Override
@@ -245,6 +252,11 @@ public class MonitoringService extends Service {
                     "应用: %s | 使用时长: %s | 最后使用: %s",
                     packageName, timeString, lastUsedString
             ));
+            
+            // 将应用使用记录保存到数据库
+            // 如果包名已存在则更新，不存在则插入
+            AppUsage appUsage = new AppUsage(packageName, totalTimeInForeground, lastTimeUsed);
+            database.appUsageDao().insert(appUsage);
         }
         Log.d("MonitoringService", "=============================");
     }

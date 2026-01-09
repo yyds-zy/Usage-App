@@ -28,6 +28,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false" />
+
         <!-- 后台服务声明 -->
         <service
             android:name=".service.MonitoringService"

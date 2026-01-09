@@ -31,7 +31,18 @@
         android:layout_height="wrap_content"
         android:text="@string/stop_service"
         android:paddingHorizontal="30dp"
-        android:paddingVertical="10dp"/>
+        android:paddingVertical="10dp"
+        android:layout_marginBottom="20dp"/>
+
+    <Button
+        android:id="@+id/btn_view_history"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="查看使用记录"
+        android:paddingHorizontal="30dp"
+        android:paddingVertical="10dp"
+        android:background="@android:color/holo_blue_light"
+        android:textColor="@android:color/white"/>
 
     <TextView
         android:id="@+id/tv_current_app"

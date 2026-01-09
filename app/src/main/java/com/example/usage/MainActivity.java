@@ -33,6 +33,7 @@ public class MainActivity extends AppCompatActivity {
     
     private Button btnStartService;
     private Button btnStopService;
+    private Button btnViewHistory;
     private TextView tvCurrentApp;
 
     @Override
@@ -48,6 +49,7 @@ public class MainActivity extends AppCompatActivity {
     private void initViews() {
         btnStartService = findViewById(R.id.btn_start_service);
         btnStopService = findViewById(R.id.btn_stop_service);
+        btnViewHistory = findViewById(R.id.btn_view_history);
         tvCurrentApp = findViewById(R.id.tv_current_app);
 
         btnStartService.setOnClickListener(new View.OnClickListener() {
@@ -66,6 +68,14 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onClick(View v) {
                 stopMonitoringService();
+            }
+        });
+
+        btnViewHistory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent intent = new Intent(MainActivity.this, HistoryActivity.class);
+                startActivity(intent);
             }
         });
     }
