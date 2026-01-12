@@ -16,11 +16,26 @@ import com.example.usage.manager.DatabaseManager;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class HistoryActivity extends AppCompatActivity {
+
+    // 需要过滤掉的应用包名集合
+    private static final Set<String> LAUNCHERS = new HashSet<>(Arrays.asList(
+            "com.android.launcher",
+            "com.android.launcher3",
+            "com.android.systemui",
+            "com.zui.launcher",
+            "com.example.usage"
+    ));
 
     private RecyclerView recyclerView;
     private Button btnRefresh;
@@ -71,8 +86,42 @@ public class HistoryActivity extends AppCompatActivity {
         // 从数据库获取所有应用使用记录
         List<AppUsage> data = database.appUsageDao().getAllAppUsages();
         
-        // 添加到列表并通知适配器更新
-        appUsageList.addAll(data);
+        // 获取今天的起始时间戳（毫秒）
+        long todayStart = getTodayStartTimestamp();
+        long todayEnd = todayStart + 24 * 60 * 60 * 1000; // 今天结束时间
+        
+        // 过滤和排序数据
+        for (AppUsage appUsage : data) {
+            // 过滤条件：使用时长大于0且最后使用时间是今日且不在需要过滤的包名集合中
+            if (appUsage.getTotalTimeInForeground() > 0 && 
+                appUsage.getLastTimeUsed() >= todayStart && 
+                appUsage.getLastTimeUsed() < todayEnd &&
+                !LAUNCHERS.contains(appUsage.getPackageName())) {
+                appUsageList.add(appUsage);
+            }
+        }
+        
+        // 按照使用时长降序排序（最长的排在前面）
+        Collections.sort(appUsageList, new Comparator<AppUsage>() {
+            @Override
+            public int compare(AppUsage o1, AppUsage o2) {
+                return Long.compare(o2.getTotalTimeInForeground(), o1.getTotalTimeInForeground());
+            }
+        });
+        
+        // 通知适配器更新
         adapter.notifyDataSetChanged();
+    }
+    
+    /**
+     * 获取今天的起始时间戳（毫秒）
+     */
+    private long getTodayStartTimestamp() {
+        Calendar calendar = Calendar.getInstance();
+        calendar.set(Calendar.HOUR_OF_DAY, 0);
+        calendar.set(Calendar.MINUTE, 0);
+        calendar.set(Calendar.SECOND, 0);
+        calendar.set(Calendar.MILLISECOND, 0);
+        return calendar.getTimeInMillis();
     }
 }
