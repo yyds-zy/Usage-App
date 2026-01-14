@@ -4,6 +4,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -59,7 +62,7 @@ public class HistoryActivity extends AppCompatActivity {
         appUsageList = new ArrayList<>();
 
         // 设置RecyclerView适配器
-        adapter = new AppUsageAdapter(appUsageList);
+        adapter = new AppUsageAdapter(this, appUsageList);
         recyclerView.setAdapter(adapter);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 

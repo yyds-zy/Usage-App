@@ -1,5 +1,8 @@
 package com.example.usage.adapter;
 
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,8 +23,10 @@ public class AppUsageAdapter extends RecyclerView.Adapter<AppUsageAdapter.ViewHo
 
     private List<AppUsage> appUsageList;
     private SimpleDateFormat dateFormat;
+    private Context mContext;
 
-    public AppUsageAdapter(List<AppUsage> appUsageList) {
+    public AppUsageAdapter(Context context,List<AppUsage> appUsageList) {
+        this.mContext = context;
         this.appUsageList = appUsageList;
         this.dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
     }
@@ -37,13 +42,17 @@ public class AppUsageAdapter extends RecyclerView.Adapter<AppUsageAdapter.ViewHo
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         AppUsage appUsage = appUsageList.get(position);
-        
+        String appName = getAppName(mContext, appUsage.getPackageName());
         // 设置包名
-        holder.packageName.setText(appUsage.getPackageName());
+        holder.packageName.setText(appName);
         
         // 设置使用时长（转换为小时分钟秒格式）
         String usageTime = formatDuration(appUsage.getTotalTimeInForeground());
         holder.usageTime.setText(usageTime);
+        
+        // 设置启动次数
+        int launchCount = appUsage.getDailyLaunchCount();
+        holder.launchCount.setText(String.valueOf(launchCount));
         
         // 设置最后使用时间
         String lastUsed = dateFormat.format(new Date(appUsage.getLastTimeUsed()));
@@ -72,13 +81,33 @@ public class AppUsageAdapter extends RecyclerView.Adapter<AppUsageAdapter.ViewHo
     static class ViewHolder extends RecyclerView.ViewHolder {
         TextView packageName;
         TextView usageTime;
+        TextView launchCount;
         TextView lastUsed;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
             packageName = itemView.findViewById(R.id.tv_package_name);
             usageTime = itemView.findViewById(R.id.tv_usage_time);
+            launchCount = itemView.findViewById(R.id.tv_launch_count);
             lastUsed = itemView.findViewById(R.id.tv_last_used);
+        }
+    }
+
+    /**
+     * 根据包名获取应用名称
+     * @param context 上下文
+     * @param pkgName 目标包名
+     * @return 应用名称；未安装时返回 ""
+     */
+    public String getAppName(Context context, String pkgName) {
+        if (pkgName == null || pkgName.isEmpty()) return "包名异常";
+        PackageManager pm = context.getPackageManager();
+        try {
+            ApplicationInfo appInfo = pm.getApplicationInfo(pkgName, 0);
+            return appInfo.loadLabel(pm).toString();   // 拿到本地化名称
+        } catch (PackageManager.NameNotFoundException e) {
+            // 未安装该包
+            return "未知";
         }
     }
 }
