@@ -15,9 +15,18 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 
 import com.example.usage.R;
 import com.example.usage.database.AppUsageDatabase;
@@ -49,6 +58,18 @@ public class MonitoringService extends Service {
     private FloatingWindowManager floatingWindowManager;
     private int checkCount = 0; // 检测计数器
     private AppUsageDatabase database;
+    
+    // 定时任务相关
+    private Runnable printUsageStatsRunnable;
+    private Handler checkTopPackageHandler;
+    private Runnable checkTopPackageRunnable;
+    private Handler appStatusHandler;
+    private Runnable appStatusRunnable;
+    
+    // 存储上一次应用使用状态的Map，key为包名，value为该应用是否在前台
+    private Map<String, Boolean> previousAppStatusMap;
+    // UsageStatsManager实例
+    private UsageStatsManager usageStatsManager;
 
     @Override
     public void onCreate() {
@@ -59,6 +80,25 @@ public class MonitoringService extends Service {
         
         // 初始化数据库
         database = DatabaseManager.getInstance(this);
+        
+        // 初始化UsageStatsManager
+        usageStatsManager = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+        
+        // 初始化应用状态映射表
+        previousAppStatusMap = new HashMap<>();
+        
+        // 初始化应用状态监听的Handler和Runnable
+        appStatusHandler = new Handler(Looper.getMainLooper());
+        
+        // 定期检查应用状态变化（每1.5秒）
+        appStatusRunnable = new Runnable() {
+            @Override
+            public void run() {
+                checkAppStatus();
+                appStatusHandler.postDelayed(this, 1500);
+            }
+        };
+        appStatusHandler.post(appStatusRunnable);
     }
 
     @Override
@@ -95,12 +135,21 @@ public class MonitoringService extends Service {
                 checkTopPackage();
             }
         }, 0, CHECK_INTERVAL);
+        
+        // 启动应用状态监听的定时任务，每1.5秒执行一次
+        appStatusHandler.post(appStatusRunnable);
     }
 
     private void stopMonitoring() {
         if (timer != null) {
             timer.cancel();
             timer = null;
+        }
+        
+        // 停止应用状态监听的定时任务
+        if (appStatusRunnable != null) {
+            appStatusHandler.removeCallbacks(appStatusRunnable);
+            appStatusRunnable = null;
         }
     }
 
@@ -177,6 +226,131 @@ public class MonitoringService extends Service {
         return builder.build();
     }
 
+    /**
+     * 检查应用状态变化并更新数据库
+     */
+    private void checkAppStatus() {
+        // 在后台线程中执行应用状态检查
+        new Thread(() -> {
+            long ts = System.currentTimeMillis();
+            // 获取最近5秒的应用使用统计数据
+            List<UsageStats> usageStatsList = usageStatsManager.queryUsageStats(
+                    UsageStatsManager.INTERVAL_BEST, ts - 5000, ts);
+
+            // 创建当前应用状态的映射表
+            Map<String, Boolean> currentAppStatusMap = new HashMap<>();
+
+            // 判断每个应用是否在前台（基于最近5秒的使用情况）
+            for (UsageStats usageStats : usageStatsList) {
+                // 检查应用在最近5秒内是否有活动（getLastTimeUsed表示最后使用时间）
+                long currentTime = System.currentTimeMillis();
+                long lastTimeUsed = usageStats.getLastTimeUsed();
+                // 如果最后使用时间在5秒内，认为该应用当前可能在前台
+                boolean isForeground = (currentTime - lastTimeUsed) < 5000;
+                currentAppStatusMap.put(usageStats.getPackageName(), isForeground);
+            }
+
+            // 使用同步块确保对previousAppStatusMap的访问是线程安全的
+            synchronized (previousAppStatusMap) {
+                // 与上一次的状态进行比较，找出状态变化的应用
+                for (Map.Entry<String, Boolean> entry : currentAppStatusMap.entrySet()) {
+                    String packageName = entry.getKey();
+                    boolean currentForeground = entry.getValue();
+                    Boolean previousForeground = previousAppStatusMap.get(packageName);
+
+                    // 如果是新应用或者状态发生了变化
+                    if (previousForeground == null || previousForeground != currentForeground) {
+                        Log.d("MonitoringService", "应用状态变化: 包名=" + packageName + ", 新状态=" + (currentForeground ? "前台" : "后台"));
+
+                        // 判断是否需要增加启动次数：当应用从后台切换到前台时
+                        boolean shouldIncrementLaunchCount = currentForeground && (previousForeground == null || !previousForeground);
+
+                        // 更新数据库中的应用状态
+                        updateAppStatusInDatabase(packageName, currentForeground, shouldIncrementLaunchCount);
+                    }
+                }
+
+                // 检查上一次有记录但本次没有的应用，这些应用可能已退出后台
+                for (String packageName : new ArrayList<>(previousAppStatusMap.keySet())) {
+                    if (!currentAppStatusMap.containsKey(packageName)) {
+                        Log.d("MonitoringService", "应用状态变化: 包名=" + packageName + ", 新状态=后台");
+                        updateAppStatusInDatabase(packageName, false, false);
+                    }
+                }
+
+                // 更新上一次的应用状态映射表
+                previousAppStatusMap.clear();
+                previousAppStatusMap.putAll(currentAppStatusMap);
+            }
+        }).start();
+    }
+    
+    /**
+     * 更新数据库中的应用状态
+     * @param packageName 应用包名
+     * @param isForeground 是否在前台
+     * @param shouldIncrementLaunchCount 是否增加启动次数
+     */
+    private void updateAppStatusInDatabase(String packageName, boolean isForeground, boolean shouldIncrementLaunchCount) {
+        // 检查数据库中是否已存在该应用记录
+        AppUsage appUsage = database.appUsageDao().getAppUsageByPackageName(packageName);
+        
+        if (appUsage != null) {
+            // 检查是否需要重置每日启动次数（跨天）
+            long currentTime = System.currentTimeMillis();
+            long lastTimeUsed = appUsage.getLastTimeUsed();
+            
+            // 获取当前日期的开始时间（0点）
+            Calendar currentCal = Calendar.getInstance();
+            currentCal.setTimeInMillis(currentTime);
+            currentCal.set(Calendar.HOUR_OF_DAY, 0);
+            currentCal.set(Calendar.MINUTE, 0);
+            currentCal.set(Calendar.SECOND, 0);
+            currentCal.set(Calendar.MILLISECOND, 0);
+            long todayStart = currentCal.getTimeInMillis();
+            
+            // 获取上次使用时间的日期开始时间
+            Calendar lastCal = Calendar.getInstance();
+            lastCal.setTimeInMillis(lastTimeUsed);
+            lastCal.set(Calendar.HOUR_OF_DAY, 0);
+            lastCal.set(Calendar.MINUTE, 0);
+            lastCal.set(Calendar.SECOND, 0);
+            lastCal.set(Calendar.MILLISECOND, 0);
+            long lastDayStart = lastCal.getTimeInMillis();
+            
+            // 如果是新的一天，重置启动次数
+            if (lastDayStart != todayStart) {
+                appUsage.setDailyLaunchCount(0);
+            }
+            
+            // 更新现有记录
+            appUsage.setForeground(isForeground);
+            appUsage.setLastTimeUsed(currentTime);
+            
+            // 如果需要增加启动次数
+            if (shouldIncrementLaunchCount) {
+                appUsage.incrementLaunchCount();
+                Log.d("MonitoringService", "增加启动次数: " + packageName + " 当前次数: " + appUsage.getDailyLaunchCount());
+            }
+            
+            database.appUsageDao().update(appUsage);
+            Log.d("MonitoringService", "更新应用状态: " + packageName + " -> " + (isForeground ? "前台" : "后台"));
+        } else {
+            // 创建新记录
+            AppUsage newAppUsage = new AppUsage(packageName, 0, System.currentTimeMillis());
+            newAppUsage.setForeground(isForeground);
+            
+            // 如果是新应用且在前台，启动次数设为1
+            if (shouldIncrementLaunchCount) {
+                newAppUsage.setDailyLaunchCount(1);
+                Log.d("MonitoringService", "新应用首次启动: " + packageName);
+            }
+            
+            database.appUsageDao().insert(newAppUsage);
+            Log.d("MonitoringService", "创建应用状态记录: " + packageName + " -> " + (isForeground ? "前台" : "后台"));
+        }
+    }
+    
     /**
      * 打印所有非系统应用的使用记录
      */
@@ -255,8 +429,18 @@ public class MonitoringService extends Service {
             
             // 将应用使用记录保存到数据库
             // 如果包名已存在则更新，不存在则插入
-            AppUsage appUsage = new AppUsage(packageName, totalTimeInForeground, lastTimeUsed);
-            database.appUsageDao().insert(appUsage);
+            // 先查询是否已有记录
+            AppUsage existingAppUsage = database.appUsageDao().getAppUsageByPackageName(packageName);
+            if (existingAppUsage != null) {
+                // 如果记录存在，保留启动次数，只更新使用时长和最后使用时间
+                existingAppUsage.setTotalTimeInForeground(totalTimeInForeground);
+                existingAppUsage.setLastTimeUsed(lastTimeUsed);
+                database.appUsageDao().update(existingAppUsage);
+            } else {
+                // 如果记录不存在，创建新记录
+                AppUsage newAppUsage = new AppUsage(packageName, totalTimeInForeground, lastTimeUsed);
+                database.appUsageDao().insert(newAppUsage);
+            }
         }
         Log.d("MonitoringService", "=============================");
     }

@@ -9,7 +9,7 @@ import com.example.usage.entity.AppUsage;
 /**
  * 应用使用记录数据库类
  */
-@Database(entities = {AppUsage.class}, version = 1)
+@Database(entities = {AppUsage.class}, version = 3)
 public abstract class AppUsageDatabase extends RoomDatabase {
     
     public abstract AppUsageDao appUsageDao();

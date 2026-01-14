@@ -28,6 +28,7 @@ public class DatabaseManager {
                     DATABASE_NAME
             )
             .allowMainThreadQueries() // 允许在主线程执行数据库操作（仅用于示例，实际开发中应避免）
+            .fallbackToDestructiveMigration() // 版本不匹配时自动重建数据库
             .build();
         }
         return database;

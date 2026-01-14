@@ -18,11 +18,19 @@ public class AppUsage {
     
     private long lastTimeUsed;
     
+    // 应用状态：true表示前台，false表示后台
+    private boolean isForeground;
+    
+    // 每日启动次数
+    private int dailyLaunchCount;
+    
     // 构造函数
     public AppUsage(@NonNull String packageName, long totalTimeInForeground, long lastTimeUsed) {
         this.packageName = packageName;
         this.totalTimeInForeground = totalTimeInForeground;
         this.lastTimeUsed = lastTimeUsed;
+        this.isForeground = false;
+        this.dailyLaunchCount = 0;
     }
     
     // Getter和Setter方法
@@ -48,5 +56,26 @@ public class AppUsage {
     
     public void setLastTimeUsed(long lastTimeUsed) {
         this.lastTimeUsed = lastTimeUsed;
+    }
+    
+    public boolean isForeground() {
+        return isForeground;
+    }
+    
+    public void setForeground(boolean foreground) {
+        isForeground = foreground;
+    }
+    
+    public int getDailyLaunchCount() {
+        return dailyLaunchCount;
+    }
+    
+    public void setDailyLaunchCount(int dailyLaunchCount) {
+        this.dailyLaunchCount = dailyLaunchCount;
+    }
+    
+    // 增加启动次数
+    public void incrementLaunchCount() {
+        this.dailyLaunchCount++;
     }
 }
